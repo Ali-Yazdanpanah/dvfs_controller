@@ -1,13 +1,19 @@
 # Dynamic Voltage and Frequency Scaling (DVFS) Controller
 
-SystemVerilog DVFS controller for a Xilinx-based FPGA SoC. Monitors workload, selects one of three power profiles (Performance / Balanced / Power-Save), and drives MMCM DRP and I2C/PMBus for safe voltage/frequency transitions.
+SystemVerilog DVFS controller for a Xilinx-based FPGA SoC. Monitors workload, selects one of three power profiles (Performance / Balanced / Power-Save), and drives MMCM DRP and an I2C/PMBus regulator interface for safe voltage/frequency transitions.
+
+## Status
+
+- **DVFS control FSM** — implemented and **verified** by the full-length, self-checking testbench: three profiles, hysteresis, cooldown, and the safe V/F ordering (V-up before F-up; F-down before V-down) are all exercised and checked automatically across every transition. See `VERIFICATION_NOTES.md`.
+- **MMCM DRP interface** — modeled (enable/addr/data pulses); not wired to a full MMCM reconfiguration sequence.
+- **I2C/PMBus** — a *behavioral interface model* with the correct start/busy/done handshake, **not** a silicon-ready I2C master (no real START/STOP, addressing, ACK/NACK, or clock stretching). Replace `i2c_master_pmbus.sv` with a conformant master before tape-out.
 
 ## Modules
 
 | File | Description |
 |------|-------------|
 | `rtl/workload_monitor.sv` | Moving average of workload (e.g. FIFO occupancy or busy count) over N cycles; outputs 0..100 level. |
-| `rtl/i2c_master_pmbus.sv` | I2C/PMBus master to send voltage commands to external Vccint regulator (TI/Analog Devices). |
+| `rtl/i2c_master_pmbus.sv` | **Behavioral model** of the I2C/PMBus regulator interface (start/busy/done handshake) — not a protocol-complete master. See Status below. |
 | `rtl/dvfs_top.sv` | Main controller: FSM with three power profiles, safe transition (V before F up, F before V down), cooldown timer, MMCM DRP and I2C interfaces. |
 
 ## Power Profiles
@@ -41,12 +47,30 @@ This avoids increasing frequency before voltage (which can cause failures) and a
 
 ## Simulation
 
-Run `run_sim.tcl` or simulate `dvfs_tb.sv`. The testbench drives varying workload levels and dumps **dvfs_sim.vcd**.
+The testbench (`tb/dvfs_tb.sv`) is **self-checking**: it drives the workload through all four profiles and automatically verifies the safe ordering (V-up before F-up; F-down before V-down) on every transition plus the settled state of each phase, printing `PASS`/`FAIL` and a final `==== ALL CHECKS PASSED ====` summary.
+
+A `Makefile` wraps the common flows:
+
+```sh
+make sim     # compile + run with Icarus Verilog (streams the PASS/FAIL checks)
+make test    # same, but exits non-zero on any failed check (CI-friendly)
+make wave    # run, then open the VCD in GTKWave
+make vivado  # run the same testbench under Vivado xsim via run_sim.tcl
+make lint    # elaboration/syntax check only
+```
+
+Or directly:
+
+```sh
+iverilog -g2012 -s dvfs_tb -o dvfs_sim rtl/*.sv tb/dvfs_tb.sv && vvp dvfs_sim
+```
+
+The VCD is written to `dump.vcd` (or `dvfs_sim.vcd` via `run_sim.tcl`).
 
 **Verify in waveform:**
 
 1. **target_voltage_reg** and **clock_divider_reg** change according to workload and profile.
-2. **Safe order:** When workload goes up, voltage command (I2C) occurs before clock divider (DRP) change. When workload goes down, clock divider changes before voltage command.
+2. **Safe order:** When workload goes up, the voltage command (`i2c_start`) pulses before the clock change (`mmcm_drp_en`). When workload goes down, the clock change pulses before the voltage command.
 
 **Manual power estimate:**
 

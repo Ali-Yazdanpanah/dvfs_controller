@@ -136,7 +136,11 @@ module dvfs_top #(
         mmcm_drp_en = 1'b1;
         mmcm_drp_addr = 7'h16;
         mmcm_drp_data = (target_state == 2'd0) ? CLOCK_DIV_SAVE : CLOCK_DIV_BAL;
-        next_state = (target_state == 2'd0) ? S_VOLTAGE_DOWN : S_STABLE;
+        // Every down-transition also lowers voltage after the clock step:
+        // Performance->Balanced (0x80->0x60), Performance->Power-Save and
+        // Balanced->Power-Save (->0x40). Always proceed to voltage-down so the
+        // transition completes and current_state advances (see S_WAIT_I2C_DOWN).
+        next_state = S_VOLTAGE_DOWN;
       end
       S_VOLTAGE_DOWN: begin
         target_voltage_reg = (target_state == 2'd0) ? VOLTAGE_MIN : VOLTAGE_MID;
@@ -181,14 +185,15 @@ module dvfs_top #(
   //---------------------------------------------------------------------------
   // I2C/PMBus master for voltage commands
   //---------------------------------------------------------------------------
-  logic [7:0] i2c_voltage_cmd;  // Voltage value to send to regulator
-  always_comb begin
-    i2c_voltage_cmd = target_voltage_reg;
-    if (state == S_VOLTAGE_UP || state == S_WAIT_I2C_UP)
-      i2c_voltage_cmd = (target_state == 2'd2) ? VOLTAGE_NOM : VOLTAGE_MID;
-    else if (state == S_VOLTAGE_DOWN || state == S_WAIT_I2C_DOWN)
-      i2c_voltage_cmd = (target_state == 2'd0) ? VOLTAGE_MIN : VOLTAGE_MID;
-  end
+  // Voltage value sent to the regulator over I2C. During the voltage-change
+  // states (S_VOLTAGE_UP/S_WAIT_I2C_UP/S_VOLTAGE_DOWN/S_WAIT_I2C_DOWN) the FSM
+  // already drives target_voltage_reg to the new setpoint (see the next_state
+  // always_comb above), so the command value is simply target_voltage_reg.
+  // NOTE: written as a continuous assign on purpose. An equivalent always_comb
+  // here created a combinational-scheduling loop that froze simulation time
+  // (the clock stopped advancing right after reset deasserted) in iverilog.
+  logic [7:0] i2c_voltage_cmd;
+  assign i2c_voltage_cmd = target_voltage_reg;
 
   i2c_master_pmbus #(.TRANSACTION_CYCLES(64)) u_i2c (
     .clk          (clk),

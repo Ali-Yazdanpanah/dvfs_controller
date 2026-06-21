@@ -1,10 +1,14 @@
 //=============================================================================
-// i2c_master_pmbus.sv - I2C/PMBus Master for Voltage Regulator
+// i2c_master_pmbus.sv - BEHAVIORAL I2C/PMBus interface MODEL (not silicon-ready)
 // DVFS Controller for Xilinx FPGA SoC
 //=============================================================================
-// Sends PMBus write (slave_addr, command, data) to external Vccint regulator.
-// busy/done interface; scl_o/sda_o for I2C (simplified timing for simulation).
-// Testbench verifies voltage command values and ordering vs. clock changes.
+// NOTE: This is a *behavioral model* of the regulator interface, NOT a
+// protocol-complete I2C/PMBus master. It presents the correct
+// start/busy/done handshake and latches (slave_addr, command, data) so the DVFS
+// FSM can be exercised and the voltage-vs-clock ordering verified. The scl_o/
+// sda_o lines are toggled only for waveform visibility -- there are NO real
+// START/STOP conditions, byte-level addressing, ACK/NACK handling, or clock
+// stretching. Replace this module with a conformant I2C master before tape-out.
 //=============================================================================
 
 module i2c_master_pmbus #(

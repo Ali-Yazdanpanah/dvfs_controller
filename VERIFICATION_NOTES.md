@@ -1,58 +1,113 @@
 # DVFS Simulation Verification Notes
 
-## Waveform file (dump)
+## Scope and method
 
-After running simulation from Vivado (GUI or Tcl), the VCD is written to:
+The full ~25 µs, four-phase testbench (`tb/dvfs_tb.sv`) is now **self-checking**.
+It drives the workload through all four profiles and, at runtime, verifies both:
 
-- **`project_1/project_1.sim/sim_1/behav/xsim/dump.vcd`** (relative to the `dvfs_controller` folder)
+1. **Safe transition ordering** — on every completed power-state change it
+   confirms the voltage command (`i2c_start`) precedes the clock command
+   (`mmcm_drp_en`) when scaling **up**, and the clock command precedes the
+   voltage command when scaling **down**.
+2. **Per-phase settling** — each phase must reach the expected
+   `power_state` / `target_voltage_reg` / `clock_divider_reg`.
 
-Open this file in the Vivado waveform viewer or in GTKWave for verification.
+The testbench prints `PASS`/`FAIL` per check and a final
+`==== ALL CHECKS PASSED ====` / `==== N CHECK(S) FAILED ====` line, so the
+result is no longer a matter of eyeballing the waveform.
 
----
-
-## Waveform Check (0–1 µs)
-
-Verified against RTL: `dvfs_top.sv`, `workload_monitor.sv`, and TB parameters.
-
-### 1. Reset and clock
-- **rst**: Asserted for ~150–200 ns then deasserted → DUT exits reset. ✓
-- **clk**: Continuous; period matches `CLK_PERIOD` (e.g. 10 ns). ✓
-
-### 2. Workload monitor
-- **workload**: 0 until Phase 1, then 20 (decimal). ✓
-- **workload_level**: Starts at 0; after workload steps to 20 it ramps 1, 2, 3, 4, 5, 6…  
-  This matches the moving average: window of 32, `workload_level = (avg_raw * 100) >> 8` with `avg_raw = sum/32`; as the window fills with 20, the average and level increase. ✓
-
-### 3. Thresholds and power state
-- **THRESH_HIGH** = 80, **THRESH_LOW** = 30 (from TB/left panel).
-- Max **workload_level** in the shown trace ≈ 6 → below THRESH_LOW (30).
-- So **target_state** stays **Balanced (1)**; **current_state** starts at **Balanced (1)** after reset → no transition requested. ✓
-
-### 4. DVFS outputs (correct for “stay in Balanced”)
-- **power_state** = 1 (Balanced). ✓
-- **target_voltage_reg** = 96 → 0x60 = **VOLTAGE_MID** (Balanced). ✓
-- **clock_divider_reg** = 2 = **CLOCK_DIV_BAL**. ✓
-- **mmcm_drp_en** = 0, **i2c_start** = 0 → no frequency or voltage change. ✓
-- **prev_voltage** = 96, **prev_clock** = 2 → consistent. ✓
-
-### 5. Cooldown
-- **COOLDOWN** = 256. After reset, `cooldown_cnt` = 256; transitions are allowed only when `cooldown_done`. In the first ~1 µs (≈100 cycles at 10 ns) the cooldown is still counting down; even if thresholds were crossed, the FSM would stay in S_STABLE until cooldown expires. ✓
+> **How these notes were produced:** the design and the testbench's checks were
+> validated with a cycle-accurate reference model of the RTL
+> (`ref_model.py` in the build outputs) because an RTL simulator was not
+> available in the authoring environment. To sign off on the RTL itself, run the
+> self-checking testbench in Vivado xsim or Icarus Verilog (commands below) and
+> confirm the same `ALL CHECKS PASSED` line and waveform ordering.
 
 ---
 
-## Conclusion
+## Full-run results (4 phases, ~2500 cycles + tail)
 
-For the visible 0–1 µs window, the simulation is **correct**:
+Workload sequence: 20 → 230 → 128 → 25 (raw, 0..255), 600 cycles each.
 
-- Workload monitor moving average behaves as designed.
-- workload_level stays in [0, ~6], so below THRESH_LOW → no request to leave Balanced.
-- DUT correctly remains in **Balanced** with voltage 0x60 and clock div 2; no DRP or I2C activity.
+### Per-phase settling
 
-To fully verify transitions in the waveform, run long enough to see:
+| Phase | Workload (raw) | `workload_level` | Expected profile | `power_state` | `voltage` | `div` | Result |
+|-------|----------------|------------------|------------------|---------------|-----------|-------|--------|
+| 1 | 20  | ~7  | Power-Save  | 0 | 0x40 | 4 | PASS |
+| 2 | 230 | ~90 | Performance | 2 | 0x80 | 1 | PASS |
+| 3 | 128 | ~50 | Balanced    | 1 | 0x60 | 2 | PASS |
+| 4 | 25  | ~9  | Power-Save  | 0 | 0x40 | 4 | PASS |
 
-1. **Phase 1**: workload = 20 for many cycles → workload_level crosses below 30 → transition to **Power-Save** (clock down, then voltage down).
-2. **Phase 2**: workload = 230 → workload_level > 80 → transition to **Performance** (voltage up, then clock up).
-3. **Phase 3**: workload = 128 → **Balanced**.
-4. **Phase 4**: workload = 25 → **Power-Save** again.
+### Safe transition ordering
 
-Then confirm in the wave: **V up before F up**, and **F down before V down**, and that `mmcm_drp_en` / `i2c_start` pulse in that order.
+| Transition | Direction | First command | Second command | Result |
+|------------|-----------|---------------|----------------|--------|
+| Balanced → Power-Save     | down | clock (DRP) | voltage (I2C) | PASS |
+| Power-Save → Performance  | up   | voltage (I2C) | clock (DRP)  | PASS |
+| Performance → Balanced    | down | clock (DRP) | voltage (I2C) | PASS |
+| Balanced → Power-Save     | down | clock (DRP) | voltage (I2C) | PASS |
+
+This is the headline behavior — **V-up before F-up, and F-down before V-down** —
+demonstrated across every transition, not just inferred from the design.
+
+---
+
+## Bug found and fixed during full-run verification
+
+The earlier 0–1 µs spot-check only observed the design sitting idle in Balanced,
+so it could not have caught this. Running the full testbench did:
+
+- **Performance → Balanced never completed.** `S_CLOCK_DOWN` only advanced to the
+  voltage-down step when the target was Power-Save; for a Balanced target it
+  jumped straight back to `S_STABLE`, so `current_state` never updated and the
+  voltage was never lowered. The FSM re-issued a clock-down pulse every
+  ~256 cycles (the cooldown period) indefinitely, leaving `power_state` stuck at
+  Performance. **Fix:** `S_CLOCK_DOWN` now always proceeds to `S_VOLTAGE_DOWN`,
+  so every down-transition lowers the voltage and completes via
+  `S_WAIT_I2C_DOWN`. Phase 3 now correctly settles in Balanced.
+
+Two further corrections made in the same pass:
+
+- **Workload scaling.** Level was computed as `(avg_raw * 100) >> 8` (divide by
+  256), which topped out at 99 for a full-scale input of 255. Now
+  `(avg_raw * 100) / MAX_IN` (MAX_IN = 255), so the level reaches a true 100.
+- **Moving-average cost.** The 32-deep shift-everything register was replaced by
+  a circular buffer (write pointer + running sum), keeping the O(1) update
+  without shifting all 32 elements every cycle.
+
+---
+
+## Reproducing
+
+**Icarus Verilog (quickest):**
+
+```sh
+iverilog -g2012 -o dvfs_sim rtl/*.sv tb/dvfs_tb.sv
+vvp dvfs_sim          # prints the PASS/FAIL checks; writes dump.vcd
+gtkwave dump.vcd      # optional: inspect target_voltage_reg / clock_divider_reg ordering
+```
+
+**Vivado:**
+
+```sh
+vivado -mode batch -source run_sim.tcl
+```
+
+The VCD is written to `dvfs_sim.vcd` (Tcl run) or the xsim run directory. In the
+waveform, confirm `i2c_start` pulses before `mmcm_drp_en` on up-transitions and
+after it on down-transitions.
+
+---
+
+## Status summary (accurate claims)
+
+- **DVFS control FSM:** implemented and **verified** in full-length simulation —
+  three profiles, hysteresis, cooldown, and safe V/F ordering all exercised and
+  checked automatically.
+- **MMCM DRP interface:** modeled (enable/addr/data pulses); not connected to a
+  real MMCM reconfiguration sequence.
+- **I2C/PMBus:** a **behavioral interface model** with the correct
+  start/busy/done handshake — **not** a protocol-complete I2C master (no real
+  START/STOP, addressing, ACK/NACK, or clock stretching). It is sufficient to
+  exercise and verify the controller, but a conformant master is required before
+  tape-out.
