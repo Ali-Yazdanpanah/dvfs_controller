@@ -12,6 +12,7 @@
 #   make selftest   # check the energy model against hand-worked values
 #   make gate       # energy regression bounds only
 #   make study      # full sweep: all shapes, cooldown, hysteresis + figures
+#   make readme-check  # verify the README quotes the generated tables unaltered
 #
 #   make clean      # remove generated artifacts
 
@@ -43,7 +44,7 @@ RESULTS   := results
 SHAPE     ?= bursty
 TRACE_CSV := $(RESULTS)/traces/$(SHAPE).csv
 
-.PHONY: all sim test wave vivado model lint clean trace energy selftest gate study
+.PHONY: all sim test wave vivado model lint clean trace energy selftest gate study readme-check
 
 all: sim
 
@@ -71,7 +72,9 @@ test: $(SIM_BIN)
 	@$(MAKE) --no-print-directory selftest
 	@echo
 	@$(MAKE) --no-print-directory gate
-	@echo "RESULT: PASSED (functional + energy model + energy regression)"
+	@echo
+	@$(MAKE) --no-print-directory readme-check
+	@echo "RESULT: PASSED (functional + energy model + energy regression + README)"
 
 # ---- Energy study ---------------------------------------------------------
 # Simulate one workload shape and dump the CSV trace the energy model reads.
@@ -98,8 +101,14 @@ gate:
 	$(PYTHON) run_study.py --gate
 
 # The full study: every sweep point simulated, then aggregated and plotted.
+# Re-running this can move the numbers the README quotes; `make readme-check`
+# (part of `make test`) is what catches a README that was not updated with them.
 study:
 	$(PYTHON) run_study.py
+
+# The README quotes results/results_tables.md verbatim. Fail if it has drifted.
+readme-check:
+	$(PYTHON) run_study.py --check-readme
 
 # Run and open the waveform.
 wave: sim
