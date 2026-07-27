@@ -102,8 +102,16 @@ after it on down-transitions.
 ## Status summary (accurate claims)
 
 - **DVFS control FSM:** implemented and **verified** in full-length simulation —
-  three profiles, hysteresis, cooldown, and safe V/F ordering all exercised and
-  checked automatically.
+  the three profiles, the cooldown timer, and the safe V/F ordering are all
+  exercised and checked automatically on every transition.
+- **Hysteresis:** *not* covered by this scoreboard. The four workload phases
+  settle well clear of the hysteresis band, so no check here ever depended on
+  the exit thresholds — which is why it went unnoticed that, in the original
+  target-state decode, those thresholds were unreachable and hysteresis had no
+  effect at all. The defect was found later while building the energy study, is
+  fixed in `rtl/dvfs_top.sv`, and its cost is measured in the study rather than
+  asserted (see the README). Directed hysteresis checks in this testbench are
+  still missing and would be the right next addition here.
 - **MMCM DRP interface:** modeled (enable/addr/data pulses); not connected to a
   real MMCM reconfiguration sequence.
 - **I2C/PMBus:** a **behavioral interface model** with the correct
