@@ -112,7 +112,7 @@ Negative EDP means worse than not scaling at all. "Capacity-limited" means the c
 
 ### What the study found
 
-**1. The energy saving is real and large: 53–60%** on steady, bursty and ramp workloads, from a mean normalised power of 0.40 W against the 1.0 W pinned-Performance reference.
+**1. The energy saving is real and large: 53–60%** on steady, bursty and ramp workloads — mean normalised power of 0.40–0.47 W against the 1.0 W pinned-Performance reference.
 
 **2. It is bought with a large performance cost, and EDP is worse than no-DVFS in every configuration measured.** Under the fixed-job model the completion time roughly doubles, and no combination of shape, cooldown or hysteresis width tested produced a positive EDP. This is the expected result for V²f scaling across a narrow voltage range rather than a disappointment: halving the frequency buys about 2.5x less power, where EDP would need better than 4x. It is also the reason the report leads with three metrics instead of the energy number alone.
 
@@ -123,7 +123,7 @@ Negative EDP means worse than not scaling at all. "Capacity-limited" means the c
 | legacy (exit tests unreachable) | 60 | +30.7% | -76.7% | x2721.8 | capacity-limited |
 | hysteresis active | 1 | +0.7% | -1.0% | x4.1 | - |
 
-Note which way round this goes. The **buggy** version reports a *better* energy saving — 30.7% against 0.7% — because chattering between profiles parks the core in a lower state for half the run. It is only when latency and EDP are reported alongside energy that the defect becomes visible: 60 transitions instead of 1, 16.8% of the run spent stalled mid-transition, and an unbounded queue.
+Note which way round this goes. The **buggy** version reports a *better* energy saving — 30.7% against 0.7% — because chattering between profiles parks the core in a lower state for half the run. It is only when latency and EDP are reported alongside energy that the defect becomes visible: 60 transitions instead of 1, about 17% of the run spent stalled mid-transition, and an unbounded queue.
 
 ![Hysteresis width sweep](results/fig3_hysteresis_width.png)
 
