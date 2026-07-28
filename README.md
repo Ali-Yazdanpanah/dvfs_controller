@@ -6,7 +6,7 @@ SystemVerilog DVFS controller for a Xilinx-based FPGA SoC. Monitors workload, se
 
 - **DVFS control FSM** — implemented and **verified** by the full-length, self-checking testbench: three profiles, hysteresis, cooldown, and the safe V/F ordering (V-up before F-up; F-down before V-down) are all exercised and checked automatically across every transition. See `VERIFICATION_NOTES.md`.
 - **Energy study** — a **modelled** first-order energy accounting built on traces from real RTL simulation, reporting energy saved, the performance cost, and energy-delay product across workload shapes and controller settings. See [Results](#results--modelled-energy-study). Nothing in it is measured silicon.
-- **Hysteresis** — the exit thresholds were unreachable in the original target-state decode and had no effect; found while building the study, fixed, and the cost of the defect measured rather than asserted. See [What the study found](#what-the-study-found), finding 4.
+- **Hysteresis** — the exit thresholds were unreachable in the original target-state decode and had no effect; found while building the study, fixed, and the cost of the defect measured rather than asserted. The original decode is retained behind the `HYSTERESIS_FIX=0` parameter as a deliberate comparison knob, exercised by `make test`. See [What the study found](#what-the-study-found), finding 4.
 - **MMCM DRP interface** — modeled (enable/addr/data pulses); not wired to a full MMCM reconfiguration sequence.
 - **I2C/PMBus** — a *behavioral interface model* with the correct start/busy/done handshake, **not** a silicon-ready I2C master (no real START/STOP, addressing, ACK/NACK, or clock stretching). Replace `i2c_master_pmbus.sv` with a conformant master before tape-out.
 
@@ -128,6 +128,8 @@ Negative EDP means worse than not scaling at all. "Capacity-limited" means the c
 | hysteresis active | 1 | +0.7% | -0.1% | -1.0% | x4.1 | - |
 
 Note which way round this goes. The **buggy** version reports a *better* fixed-time energy saving — 30.7% against 0.7% — because chattering between profiles parks the core in a lower state for half the run. Charged for the work it failed to do, that saving inverts: the defect **costs** 4.3% more energy than not scaling at all, leaves 22% of the demanded work unfinished, spends about 17% of the run stalled mid-transition, and makes 60 transitions instead of 1. Energy alone reports the defect as an improvement. This is the clearest argument in the study for reporting three metrics rather than one.
+
+The two rows above come from the same RTL, selected by the `HYSTERESIS_FIX` parameter. **It is a deliberate comparison knob, not leftover scaffolding.** `HYSTERESIS_FIX=1` is the default and the corrected decode; `0` reproduces the original unreachable-exit-test behaviour, and exists so that the cost of the defect stays reproducible on demand instead of being a claim in a commit message. `make test` asserts both ends of it — with the fix active the adversarial workload must stay at or below 4 transitions, and with the legacy decode it must still produce at least 40 — so neither the fix nor the comparison can rot silently. There is no reason to build a real design with `0`.
 
 ![Hysteresis width sweep](results/fig3_hysteresis_width.png)
 
