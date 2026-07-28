@@ -107,7 +107,8 @@ module dvfs_tb;
 
     #(CLK_PERIOD*500);  // extra time to see final state
     $display("[TB] Done. Check waveform: target_voltage_reg, clock_divider_reg; verify safe order (V then F up, F then V down).");
-    $display("[TB] Manual power calc: P_saved = P_orig - (C * V_new^2 * f_new)");
+    $display("[TB] Energy, performance cost and EDP: run `make energy` (traces the");
+    $display("[TB] controller with tb/dvfs_trace_tb.sv and integrates it in energy_model.py).");
     if (errors == 0)
       $display("[TB] ==== ALL CHECKS PASSED ====");
     else

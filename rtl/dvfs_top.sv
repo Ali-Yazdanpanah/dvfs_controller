@@ -16,7 +16,21 @@ module dvfs_top #(
   parameter int VOLTAGE_MIN     = 8'h40,
   parameter int CLOCK_DIV_PERF  = 1,
   parameter int CLOCK_DIV_BAL   = 2,
-  parameter int CLOCK_DIV_SAVE = 4
+  parameter int CLOCK_DIV_SAVE = 4,
+  // Hysteresis thresholds. ENTER_* are the levels at which a profile is
+  // entered from Balanced; EXIT_* are the levels at which it is left. The gap
+  // (ENTER_PERF-EXIT_PERF, EXIT_SAVE-ENTER_SAVE) is the hysteresis width.
+  // Exposed as parameters so the energy study can sweep the width.
+  parameter int ENTER_PERF      = THRESH_HIGH,   // >= this -> Performance
+  parameter int EXIT_PERF       = 70,            // <  this -> leave Performance
+  parameter int ENTER_SAVE      = THRESH_LOW,    // <= this -> Power-Save
+  parameter int EXIT_SAVE       = 35,            // >  this -> leave Power-Save
+  // Target-state decode variant:
+  //   1 = hysteresis active (EXIT_PERF/EXIT_SAVE are honoured).
+  //   0 = legacy decode, kept only so the energy study can reproduce and
+  //       quantify the original behaviour, in which the Balanced range test
+  //       preceded the exit tests and made them unreachable (see below).
+  parameter bit HYSTERESIS_FIX  = 1'b1
 ) (
   input  logic       clk,
   input  logic       rst,
@@ -68,24 +82,56 @@ module dvfs_top #(
 
   assign cooldown_done = (cooldown_cnt == 0);
 
-  // Decide target power state from workload_level (with hysteresis: leave Performance when <70%)
-  localparam int EXIT_PERF = 70;
-  localparam int ENTER_PERF = 80;
-  localparam int EXIT_SAVE = 35;
-  localparam int ENTER_SAVE = 30;
-
+  //---------------------------------------------------------------------------
+  // Decide target power state from workload_level.
+  //
+  // The decision is state-dependent: the level at which a profile is entered
+  // differs from the level at which it is left, so a workload hovering near a
+  // threshold does not cause the FSM to toggle every time it crosses.
+  //
+  // The LEGACY decode below is retained under HYSTERESIS_FIX=0 because the
+  // original ordering was:
+  //     if      (level >= ENTER_PERF)                    -> Performance
+  //     else if (level >= THRESH_LOW && <= THRESH_HIGH)   -> Balanced
+  //     else if (level <= ENTER_SAVE)                     -> Power-Save
+  //     else if (current==Perf && level < EXIT_PERF)      -> Balanced
+  //     else if (current==Save && level > EXIT_SAVE)      -> Balanced
+  // With ENTER_PERF==THRESH_HIGH and ENTER_SAVE==THRESH_LOW the first three
+  // tests already cover every level in 0..100, so the two exit tests are
+  // unreachable and EXIT_PERF/EXIT_SAVE have no effect: the controller in fact
+  // switched on the single thresholds 80/30 with no hysteresis at all. The
+  // energy study measures both decodes so the cost of the defect is quantified
+  // rather than asserted.
+  //---------------------------------------------------------------------------
   always_comb begin
     target_state = current_state;
-    if (workload_level >= ENTER_PERF)
-      target_state = 2'd2;   // Performance
-    else if (workload_level >= THRESH_LOW && workload_level <= THRESH_HIGH)
-      target_state = 2'd1;   // Balanced
-    else if (workload_level <= ENTER_SAVE)
-      target_state = 2'd0;   // Power-Save
-    else if (current_state == 2'd2 && workload_level < EXIT_PERF)
-      target_state = 2'd1;
-    else if (current_state == 2'd0 && workload_level > EXIT_SAVE)
-      target_state = 2'd1;
+    if (HYSTERESIS_FIX) begin
+      case (current_state)
+        2'd2:    // In Performance: hold until the level falls below EXIT_PERF
+          if (workload_level >= EXIT_PERF)          target_state = 2'd2;
+          else if (workload_level <= ENTER_SAVE)    target_state = 2'd0;
+          else                                      target_state = 2'd1;
+        2'd0:    // In Power-Save: hold until the level rises above EXIT_SAVE
+          if (workload_level <= EXIT_SAVE)          target_state = 2'd0;
+          else if (workload_level >= ENTER_PERF)    target_state = 2'd2;
+          else                                      target_state = 2'd1;
+        default: // In Balanced: enter a profile on the ENTER_* thresholds
+          if (workload_level >= ENTER_PERF)         target_state = 2'd2;
+          else if (workload_level <= ENTER_SAVE)    target_state = 2'd0;
+          else                                      target_state = 2'd1;
+      endcase
+    end else begin
+      if (workload_level >= ENTER_PERF)
+        target_state = 2'd2;   // Performance
+      else if (workload_level >= THRESH_LOW && workload_level <= THRESH_HIGH)
+        target_state = 2'd1;   // Balanced
+      else if (workload_level <= ENTER_SAVE)
+        target_state = 2'd0;   // Power-Save
+      else if (current_state == 2'd2 && workload_level < EXIT_PERF)
+        target_state = 2'd1;
+      else if (current_state == 2'd0 && workload_level > EXIT_SAVE)
+        target_state = 2'd1;
+    end
   end
 
   // Next state and outputs
