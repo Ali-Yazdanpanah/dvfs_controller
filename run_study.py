@@ -130,6 +130,9 @@ def point(runner: Runner, shape: str, params: dict, tag: str) -> dict:
         "energy_saved_pct": c["energy_saved_pct"],
         "capacity_limited": c["capacity_limited"],
         "residual_backlog_cycles": c["residual_backlog_units"],
+        "demand_cycles": c["demand_units"],
+        "unfinished_demand_pct": (100.0 * c["residual_backlog_units"] / c["demand_units"]
+                                 if c["demand_units"] else 0.0),
         "a_mean_latency_ns": d["model_a"]["mean_latency_s"] * 1e9,
         "a_baseline_latency_ns": b["model_a"]["mean_latency_s"] * 1e9,
         "a_latency_ratio": c["model_a"]["latency_ratio"],
@@ -450,36 +453,48 @@ def write_markdown_tables(study: dict, path: Path) -> None:
     L.append("")
 
     def fmt_flag(r: dict) -> str:
-        return "capacity-limited" if r["capacity_limited"] else "-"
+        """Attach the unfinished-work caveat to the row it applies to."""
+        if not r["capacity_limited"]:
+            return "-"
+        return f"capacity-limited: {r['unfinished_demand_pct']:.0f}% of demand unfinished"
 
+    # Both energy columns are given together and labelled, because they differ by
+    # up to a factor of thirteen and quoting either one alone is misleading.
+    # "Fixed time" is energy over the identical simulated window, during which
+    # the DVFS run may deliver less work than the baseline; "fixed job" is the
+    # energy to complete the same amount of work. Neither is wrong, but the
+    # fixed-time figure is the flattering one and must not travel unlabelled.
     L.append("### Headline: DVFS versus pinned Performance, by workload shape")
     L.append("")
-    L.append("| Workload | Transitions | Energy saved | Delay cost (Model B) | "
+    L.append("| Workload | Transitions | Energy saved, fixed time | "
+             "Energy saved, fixed job (Model B) | Delay cost (Model B) | "
              "EDP (Model B) | Mean latency (Model A) | Note |")
-    L.append("|---|---:|---:|---:|---:|---:|---|")
+    L.append("|---|---:|---:|---:|---:|---:|---:|---|")
     for r in [r for r in study["shapes"] if r["hysteresis_fix"] == 1]:
         L.append(f"| {r['shape']} | {r['transitions']} | "
-                 f"{r['energy_saved_pct']:+.1f}% | {r['b_delay_increase_pct']:+.1f}% | "
+                 f"{r['energy_saved_pct']:+.1f}% | {r['b_energy_saved_pct']:+.1f}% | "
+                 f"{r['b_delay_increase_pct']:+.1f}% | "
                  f"{r['b_edp_improvement_pct']:+.1f}% | "
                  f"x{r['a_latency_ratio']:.1f} | {fmt_flag(r)} |")
     L.append("")
 
     L.append("### The hysteresis defect, measured (adversarial workload)")
     L.append("")
-    L.append("| Target-state decode | Transitions | Energy saved | "
-             "EDP (Model B) | Mean latency (Model A) | Note |")
-    L.append("|---|---:|---:|---:|---:|---|")
+    L.append("| Target-state decode | Transitions | Energy saved, fixed time | "
+             "Energy saved, fixed job | EDP (Model B) | Mean latency (Model A) | Note |")
+    L.append("|---|---:|---:|---:|---:|---:|---|")
     for fix, name in ((0, "legacy (exit tests unreachable)"), (1, "hysteresis active")):
         r = next(r for r in study["shapes"]
                  if r["shape"] == "adversarial" and r["hysteresis_fix"] == fix)
         L.append(f"| {name} | {r['transitions']} | {r['energy_saved_pct']:+.1f}% | "
+                 f"{r['b_energy_saved_pct']:+.1f}% | "
                  f"{r['b_edp_improvement_pct']:+.1f}% | x{r['a_latency_ratio']:.1f} | "
                  f"{fmt_flag(r)} |")
     L.append("")
 
     L.append("### Are the profile thresholds consistent with the capacity each profile provides?")
     L.append("")
-    L.append("| Workload | Thresholds | Energy saved | Mean latency (Model A) | "
+    L.append("| Workload | Thresholds | Energy saved, fixed time | Mean latency (Model A) | "
              "Work left unfinished | Note |")
     L.append("|---|---|---:|---:|---:|---|")
     for r in study["thresholds"]:
@@ -491,8 +506,9 @@ def write_markdown_tables(study: dict, path: Path) -> None:
 
     L.append("### Sensitivity to the assumed voltage mapping")
     L.append("")
-    L.append("| Balanced rail | Power-Save rail | Energy saved (steady) | "
-             "EDP (steady, Model B) | Energy saved (bursty) | EDP (bursty, Model B) |")
+    L.append("| Balanced rail | Power-Save rail | Energy saved, fixed time (steady) | "
+             "EDP (steady, Model B) | Energy saved, fixed time (bursty) | "
+             "EDP (bursty, Model B) |")
     L.append("|---:|---:|---:|---:|---:|---:|")
     by_v: dict[tuple, dict] = {}
     for r in study["voltage_sensitivity"]:

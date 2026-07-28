@@ -2,32 +2,32 @@
 
 ### Headline: DVFS versus pinned Performance, by workload shape
 
-| Workload | Transitions | Energy saved | Delay cost (Model B) | EDP (Model B) | Mean latency (Model A) | Note |
-|---|---:|---:|---:|---:|---:|---|
-| steady | 0 | +59.8% | +100.1% | -61.0% | x2004.2 | capacity-limited |
-| bursty | 30 | +60.2% | +133.9% | -123.3% | x85.2 | - |
-| ramp | 5 | +53.3% | +74.4% | -55.7% | x318.2 | - |
-| adversarial | 1 | +0.7% | +0.9% | -1.0% | x4.1 | - |
+| Workload | Transitions | Energy saved, fixed time | Energy saved, fixed job (Model B) | Delay cost (Model B) | EDP (Model B) | Mean latency (Model A) | Note |
+|---|---:|---:|---:|---:|---:|---:|---|
+| steady | 0 | +59.8% | +19.6% | +100.1% | -61.0% | x2004.2 | capacity-limited: 17% of demand unfinished |
+| bursty | 30 | +60.2% | +4.5% | +133.9% | -123.3% | x85.2 | - |
+| ramp | 5 | +53.3% | +10.7% | +74.4% | -55.7% | x318.2 | - |
+| adversarial | 1 | +0.7% | -0.1% | +0.9% | -1.0% | x4.1 | - |
 
 ### The hysteresis defect, measured (adversarial workload)
 
-| Target-state decode | Transitions | Energy saved | EDP (Model B) | Mean latency (Model A) | Note |
-|---|---:|---:|---:|---:|---|
-| legacy (exit tests unreachable) | 60 | +30.7% | -76.7% | x2721.8 | capacity-limited |
-| hysteresis active | 1 | +0.7% | -1.0% | x4.1 | - |
+| Target-state decode | Transitions | Energy saved, fixed time | Energy saved, fixed job | EDP (Model B) | Mean latency (Model A) | Note |
+|---|---:|---:|---:|---:|---:|---|
+| legacy (exit tests unreachable) | 60 | +30.7% | -4.3% | -76.7% | x2721.8 | capacity-limited: 22% of demand unfinished |
+| hysteresis active | 1 | +0.7% | -0.1% | -1.0% | x4.1 | - |
 
 ### Are the profile thresholds consistent with the capacity each profile provides?
 
-| Workload | Thresholds | Energy saved | Mean latency (Model A) | Work left unfinished | Note |
+| Workload | Thresholds | Energy saved, fixed time | Mean latency (Model A) | Work left unfinished | Note |
 |---|---|---:|---:|---:|---|
-| steady | as designed (80/30) | +59.8% | x2004.2 | 2402 cycles | capacity-limited |
+| steady | as designed (80/30) | +59.8% | x2004.2 | 2402 cycles | capacity-limited: 17% of demand unfinished |
 | steady | capacity-consistent (45/20) | +0.7% | x1.7 | 0 cycles | - |
 | bursty | as designed (80/30) | +60.2% | x85.2 | 0 cycles | - |
 | bursty | capacity-consistent (45/20) | +59.4% | x77.2 | 0 cycles | - |
 
 ### Sensitivity to the assumed voltage mapping
 
-| Balanced rail | Power-Save rail | Energy saved (steady) | EDP (steady, Model B) | Energy saved (bursty) | EDP (bursty, Model B) |
+| Balanced rail | Power-Save rail | Energy saved, fixed time (steady) | EDP (steady, Model B) | Energy saved, fixed time (bursty) | EDP (bursty, Model B) |
 |---:|---:|---:|---:|---:|---:|
 | 0.90 V | 0.80 V | +59.8% | -61.0% | +60.2% | -123.3% |
 | 0.85 V | 0.75 V | +66.2% | -35.2% | +62.4% | -111.4% |

@@ -6,7 +6,7 @@ SystemVerilog DVFS controller for a Xilinx-based FPGA SoC. Monitors workload, se
 
 - **DVFS control FSM** — implemented and **verified** by the full-length, self-checking testbench: three profiles, hysteresis, cooldown, and the safe V/F ordering (V-up before F-up; F-down before V-down) are all exercised and checked automatically across every transition. See `VERIFICATION_NOTES.md`.
 - **Energy study** — a **modelled** first-order energy accounting built on traces from real RTL simulation, reporting energy saved, the performance cost, and energy-delay product across workload shapes and controller settings. See [Results](#results--modelled-energy-study). Nothing in it is measured silicon.
-- **Hysteresis** — the exit thresholds were unreachable in the original target-state decode and had no effect; found while building the study, fixed, and the cost of the defect measured rather than asserted. See [What the study found](#what-the-study-found).
+- **Hysteresis** — the exit thresholds were unreachable in the original target-state decode and had no effect; found while building the study, fixed, and the cost of the defect measured rather than asserted. See [What the study found](#what-the-study-found), finding 4.
 - **MMCM DRP interface** — modeled (enable/addr/data pulses); not wired to a full MMCM reconfiguration sequence.
 - **I2C/PMBus** — a *behavioral interface model* with the correct start/busy/done handshake, **not** a silicon-ready I2C master (no real START/STOP, addressing, ACK/NACK, or clock stretching). Replace `i2c_master_pmbus.sv` with a conformant master before tape-out.
 
@@ -32,7 +32,7 @@ SystemVerilog DVFS controller for a Xilinx-based FPGA SoC. Monitors workload, se
 
 Hysteresis: leave Performance when <70%; leave Power-Save when >35%.
 
-Note that the selection bands and the throughput each profile provides do not line up: Balanced is selected for demand up to 80% but provides 50% of peak. The study quantifies what that costs — see [What the study found](#what-the-study-found), point 4.
+Note that the selection bands and the throughput each profile provides do not line up: Balanced is selected for demand up to 80% but provides 50% of peak. The study quantifies what that costs — see [What the study found](#what-the-study-found), finding 5.
 
 ## Safe Transition Sequence
 
@@ -44,8 +44,8 @@ This avoids increasing frequency before voltage (which can cause failures) and a
 ## Low-Power Features
 
 - **Moving average:** Smooths workload so the FSM does not chatter on noise.
-- **Cooldown timer:** After each transition, wait COOLDOWN_CYCLES before allowing another change (reduces chattering and power spikes). Swept in the study; see [finding 5](#what-the-study-found).
-- **Hysteresis:** Different enter/exit thresholds to avoid rapid toggling between modes. This did not work in the original decode — the exit thresholds were unreachable. Fixed, with the cost of the defect measured; see [finding 3](#what-the-study-found).
+- **Cooldown timer:** After each transition, wait COOLDOWN_CYCLES before allowing another change (reduces chattering and power spikes). Swept in the study; see [finding 6](#what-the-study-found).
+- **Hysteresis:** Different enter/exit thresholds to avoid rapid toggling between modes. This did not work in the original decode — the exit thresholds were unreachable. Fixed, with the cost of the defect measured; see [finding 4](#what-the-study-found).
 
 ## Interfaces
 
@@ -99,12 +99,14 @@ Two delay definitions are reported, because they disagree and quoting only one w
 
 ### Headline: DVFS versus pinned Performance, by workload shape
 
-| Workload | Transitions | Energy saved | Delay cost (Model B) | EDP (Model B) | Mean latency (Model A) | Note |
-|---|---:|---:|---:|---:|---:|---|
-| steady | 0 | +59.8% | +100.1% | -61.0% | x2004.2 | capacity-limited |
-| bursty | 30 | +60.2% | +133.9% | -123.3% | x85.2 | - |
-| ramp | 5 | +53.3% | +74.4% | -55.7% | x318.2 | - |
-| adversarial | 1 | +0.7% | +0.9% | -1.0% | x4.1 | - |
+| Workload | Transitions | Energy saved, fixed time | Energy saved, fixed job (Model B) | Delay cost (Model B) | EDP (Model B) | Mean latency (Model A) | Note |
+|---|---:|---:|---:|---:|---:|---:|---|
+| steady | 0 | +59.8% | +19.6% | +100.1% | -61.0% | x2004.2 | capacity-limited: 17% of demand unfinished |
+| bursty | 30 | +60.2% | +4.5% | +133.9% | -123.3% | x85.2 | - |
+| ramp | 5 | +53.3% | +10.7% | +74.4% | -55.7% | x318.2 | - |
+| adversarial | 1 | +0.7% | -0.1% | +0.9% | -1.0% | x4.1 | - |
+
+Two energy columns, because they differ by up to a factor of thirteen. **Fixed time** is energy over the identical simulated window, during which the DVFS run may deliver less work than the baseline — this is the figure normally quoted for DVFS. **Fixed job** is the energy to complete the same amount of work. Neither is wrong; neither should be quoted without saying which it is.
 
 Negative EDP means worse than not scaling at all. "Capacity-limited" means the controller never provided enough throughput for the demand it was given, so its queue never drained; the Model A latency for those rows grows with the length of the run and is not a stable figure.
 
@@ -112,37 +114,39 @@ Negative EDP means worse than not scaling at all. "Capacity-limited" means the c
 
 ### What the study found
 
-**1. The energy saving is real and large: 53–60%** on steady, bursty and ramp workloads — mean normalised power of 0.40–0.47 W against the 1.0 W pinned-Performance reference.
+**1. The energy saving is large at fixed time and modest at fixed work: 53–60% versus 4.5–19.6%.** Over the identical simulated window the controller draws 0.40–0.47 W against the 1.0 W pinned-Performance reference, so window energy falls by 53–60% on steady, bursty and ramp. But the DVFS run does not deliver the same work in that window. Charged for the *same job*, the saving is 19.6% on steady, 10.7% on ramp and 4.5% on bursty — and on steady, 17% of the demanded work is never done at all, so part of even the fixed-time figure is unfinished work rather than efficiency. Quote the fixed-time number if you like, but not without the label.
 
-**2. It is bought with a large performance cost, and EDP is worse than no-DVFS in every configuration measured.** Under the fixed-job model the completion time roughly doubles, and no combination of shape, cooldown or hysteresis width tested produced a positive EDP. This is the expected result for V²f scaling across a narrow voltage range rather than a disappointment: halving the frequency buys about 2.5x less power, where EDP would need better than 4x. It is also the reason the report leads with three metrics instead of the energy number alone.
+**2. On the adversarial workload the saving is essentially zero, by design: +0.7% at fixed time, −0.1% at fixed work.** That shape oscillates either side of the 80% threshold, and with hysteresis working the controller enters Performance once and holds it — one transition in 24k cycles. There is nothing to save because the demand genuinely never drops. Its purpose in the study is not to show a saving but to stress the hysteresis and cooldown logic, which is where it does the work (findings 4 and 6).
 
-**3. The hysteresis exit thresholds were dead code, and the defect flattered the energy number.** In the original target-state decode the Balanced-range test preceded both exit tests, and with `ENTER_PERF == THRESH_HIGH` and `ENTER_SAVE == THRESH_LOW` the first three tests already covered every level in 0..100. `EXIT_PERF` and `EXIT_SAVE` therefore had no effect and the controller switched on the single thresholds 80/30 with no hysteresis at all, contrary to this README. The sweep below demonstrates it directly: under the legacy decode, varying the hysteresis width changes *nothing*, to the last digit.
+**3. The saving is bought with a large performance cost, and EDP is worse than no-DVFS in every configuration measured.** Under the fixed-job model the completion time roughly doubles, and no combination of shape, cooldown or hysteresis width tested produced a positive EDP. This is the expected result for V²f scaling across a narrow voltage range rather than a disappointment: halving the frequency buys about 2.5x less power, where EDP would need better than 4x. It is also the reason the report leads with three metrics instead of the energy number alone.
 
-| Target-state decode | Transitions | Energy saved | EDP (Model B) | Mean latency (Model A) | Note |
-|---|---:|---:|---:|---:|---|
-| legacy (exit tests unreachable) | 60 | +30.7% | -76.7% | x2721.8 | capacity-limited |
-| hysteresis active | 1 | +0.7% | -1.0% | x4.1 | - |
+**4. The hysteresis exit thresholds were dead code, and the defect flattered the energy number.** In the original target-state decode the Balanced-range test preceded both exit tests, and with `ENTER_PERF == THRESH_HIGH` and `ENTER_SAVE == THRESH_LOW` the first three tests already covered every level in 0..100. `EXIT_PERF` and `EXIT_SAVE` therefore had no effect and the controller switched on the single thresholds 80/30 with no hysteresis at all, contrary to this README. The sweep below demonstrates it directly: under the legacy decode, varying the hysteresis width changes *nothing*, to the last digit.
 
-Note which way round this goes. The **buggy** version reports a *better* energy saving — 30.7% against 0.7% — because chattering between profiles parks the core in a lower state for half the run. It is only when latency and EDP are reported alongside energy that the defect becomes visible: 60 transitions instead of 1, about 17% of the run spent stalled mid-transition, and an unbounded queue.
+| Target-state decode | Transitions | Energy saved, fixed time | Energy saved, fixed job | EDP (Model B) | Mean latency (Model A) | Note |
+|---|---:|---:|---:|---:|---:|---|
+| legacy (exit tests unreachable) | 60 | +30.7% | -4.3% | -76.7% | x2721.8 | capacity-limited: 22% of demand unfinished |
+| hysteresis active | 1 | +0.7% | -0.1% | -1.0% | x4.1 | - |
+
+Note which way round this goes. The **buggy** version reports a *better* fixed-time energy saving — 30.7% against 0.7% — because chattering between profiles parks the core in a lower state for half the run. Charged for the work it failed to do, that saving inverts: the defect **costs** 4.3% more energy than not scaling at all, leaves 22% of the demanded work unfinished, spends about 17% of the run stalled mid-transition, and makes 60 transitions instead of 1. Energy alone reports the defect as an improvement. This is the clearest argument in the study for reporting three metrics rather than one.
 
 ![Hysteresis width sweep](results/fig3_hysteresis_width.png)
 
-**4. The profile selection bands are inconsistent with the throughput the profiles provide.** Balanced is selected for demand up to 80% of peak but delivers 50%, so a sustained 60% load is under-served indefinitely: the steady row above is capacity-limited, with 2402 cycles of work still outstanding at the end of the run. A large part of that headline 59.8% "saving" is therefore not efficiency, it is unfinished work. Selecting each profile only where it can keep up removes the backlog entirely and costs almost all of the saving:
+**5. The profile selection bands are inconsistent with the throughput the profiles provide.** Balanced is selected for demand up to 80% of peak but delivers 50%, so a sustained 60% load is under-served indefinitely: the steady row above is capacity-limited, with 2402 cycles of work still outstanding at the end of the run. A large part of that headline 59.8% "saving" is therefore not efficiency, it is unfinished work. Selecting each profile only where it can keep up removes the backlog entirely and costs almost all of the saving:
 
-| Workload | Thresholds | Energy saved | Mean latency (Model A) | Work left unfinished | Note |
+| Workload | Thresholds | Energy saved, fixed time | Mean latency (Model A) | Work left unfinished | Note |
 |---|---|---:|---:|---:|---|
-| steady | as designed (80/30) | +59.8% | x2004.2 | 2402 cycles | capacity-limited |
+| steady | as designed (80/30) | +59.8% | x2004.2 | 2402 cycles | capacity-limited: 17% of demand unfinished |
 | steady | capacity-consistent (45/20) | +0.7% | x1.7 | 0 cycles | - |
 | bursty | as designed (80/30) | +60.2% | x85.2 | 0 cycles | - |
 | bursty | capacity-consistent (45/20) | +59.4% | x77.2 | 0 cycles | - |
 
 The real conclusion is not that one threshold set beats the other, but that three V/f operating points are too coarse: a sustained 60% demand can only be served by the 100% profile, so there is nothing for the controller to exploit. Workloads with genuine idle time (bursty) keep almost all of their saving under either threshold set.
 
-**5. Cooldown trades chattering against responsiveness, and the useful range is narrow.** On the adversarial workload with the legacy decode, transitions fall from 60 to 8 as `COOLDOWN_CYCLES` goes from 8 to 2048, but latency never recovers; with hysteresis active the transition count is already 1, and a long cooldown only makes the controller slower to react.
+**6. Cooldown trades chattering against responsiveness, and the useful range is narrow.** On the adversarial workload with the legacy decode, transitions fall from 60 to 8 as `COOLDOWN_CYCLES` goes from 8 to 2048, but latency never recovers; with hysteresis active the transition count is already 1, and a long cooldown only makes the controller slower to react.
 
 ![Cooldown sweep](results/fig2_cooldown_sweep.png)
 
-**6. Transition overhead is visible in both metrics.** The safe V/F ordering means voltage rises before frequency does, so the controller briefly pays the higher rail at the lower clock; the inset below shows that step. Because the model takes the stall time and the rail voltage from the trace rather than from a tuned penalty constant, chattering is penalised automatically in energy and in latency.
+**7. Transition overhead is visible in both metrics.** The safe V/F ordering means voltage rises before frequency does, so the controller briefly pays the higher rail at the lower clock; the inset below shows that step. Because the model takes the stall time and the rail voltage from the trace rather than from a tuned penalty constant, chattering is penalised automatically in energy and in latency.
 
 ![Modelled power timeline](results/fig4_power_timeline.png)
 
@@ -161,7 +165,7 @@ Every assumption is a named constant at the top of `energy_model.py` and is reco
 
 Because assumption 1 does more work than any of the others, the study re-integrates the same traces against more aggressive regulator tables so the reader can see how much rests on it:
 
-| Balanced rail | Power-Save rail | Energy saved (steady) | EDP (steady, Model B) | Energy saved (bursty) | EDP (bursty, Model B) |
+| Balanced rail | Power-Save rail | Energy saved, fixed time (steady) | EDP (steady, Model B) | Energy saved, fixed time (bursty) | EDP (bursty, Model B) |
 |---:|---:|---:|---:|---:|---:|
 | 0.90 V | 0.80 V | +59.8% | -61.0% | +60.2% | -123.3% |
 | 0.85 V | 0.75 V | +66.2% | -35.2% | +62.4% | -111.4% |
