@@ -148,6 +148,8 @@ The two rows above come from the same RTL, selected by the `HYSTERESIS_FIX` para
 
 The real conclusion is not that one threshold set beats the other, but that three V/f operating points are too coarse: a sustained 60% demand can only be served by the 100% profile, so there is nothing for the controller to exploit. Workloads with genuine idle time (bursty) keep almost all of their saving under either threshold set.
 
+**This one is known and deliberately not fixed.** Of the three problems the study surfaced, two were defects and are fixed in this work: the unreachable hysteresis exit tests (RTL) and a false verification claim (documentation). This third one is a *finding*, not a defect — repairing it means changing which demand each profile is selected for, and that is a design decision about the power/responsiveness policy, not a repair. It is out of scope here deliberately, and it is the clearest piece of future work. The fix would be to match the selection bands to the throughput each profile actually delivers, so that Balanced at `div=2` is never selected for demand above roughly 50% and Power-Save at `div=4` never above roughly 25%; the numbers above show that on its own this trades nearly all of the saving on sustained load, so the change worth making alongside it is a finer V/f table rather than only a re-banding. Deciding that needs a target board and a power budget, which this repo does not have.
+
 **6. Cooldown trades chattering against responsiveness, and the useful range is narrow.** On the adversarial workload with the legacy decode, transitions fall from 60 to 8 as `COOLDOWN_CYCLES` goes from 8 to 2048, but latency never recovers; with hysteresis active the transition count is already 1, and a long cooldown only makes the controller slower to react.
 
 ![Cooldown sweep](results/fig2_cooldown_sweep.png)
@@ -191,6 +193,7 @@ Fixed-job EDP only turns favourable if the regulator can drop the Balanced rail 
 - The delay metrics rest on reading the 8-bit workload input as a demand rate referenced to peak throughput. If the signal is instead a utilisation measured at the *current* clock, the controller is a closed loop and the queueing results would need reworking. The energy results are unaffected.
 - `i2c_master_pmbus.sv` remains a **behavioral interface model**, not a protocol-complete I2C master, and the MMCM DRP interface is still modelled rather than driving a full reconfiguration sequence. The energy model reads the command pulses these interfaces produce, so their timing (64 cycles per I2C transaction) enters the transition overhead; a conformant master would change those timings.
 - The workload shapes are synthetic and deliberately include an adversarial case. They are not traces of any real application.
+- The profile selection bands remain inconsistent with the throughput each profile provides. This is a known, unfixed finding rather than an oversight — see [finding 5](#what-the-study-found) for why it is deferred and what the fix would be.
 
 ### Reproducing
 
