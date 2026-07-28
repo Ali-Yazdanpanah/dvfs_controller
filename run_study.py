@@ -391,9 +391,15 @@ def make_figures(study: dict, outdir: Path) -> list[Path]:
 # at rather than sliding through. The measured value is quoted beside each.
 GATES = [
     # (description, key, comparison, limit, measured)
-    ("bursty energy saved",              "energy_saved_pct",      ">=", 55.0,  60.2),
-    ("bursty Model B delay increase",    "b_delay_increase_pct",  "<=", 140.0, 133.9),
-    ("bursty Model B EDP improvement",   "b_edp_improvement_pct", ">=", -130.0, -123.3),
+    ("bursty energy saved, fixed time",  "energy_saved_pct",      ">=", 55.0,  60.17),
+    # The fixed-work saving is bracketed rather than floored. It is the newer and
+    # more fragile of the two energy numbers, it is an order of magnitude smaller
+    # than the fixed-time figure, and it is the one the README's headline rests
+    # on, so drift in either direction should be looked at.
+    ("bursty energy saved, fixed work",  "b_energy_saved_pct",    ">=", 3.0,   4.54),
+    ("bursty energy saved, fixed work",  "b_energy_saved_pct",    "<=", 6.0,   4.54),
+    ("bursty Model B delay increase",    "b_delay_increase_pct",  "<=", 140.0, 133.87),
+    ("bursty Model B EDP improvement",   "b_edp_improvement_pct", ">=", -130.0, -123.25),
 ]
 
 
@@ -425,6 +431,20 @@ def gate(runner: Runner) -> int:
     report("adversarial transitions with legacy decode",
            adv_legacy["transitions"] >= 40,
            f"{adv_legacy['transitions']} >= 40 (study measured 60)")
+
+    # The central methodological claim of the study is that the two energy
+    # framings disagree in *sign* on the defective decode: chattering spends more
+    # time in low-power states, so it burns less energy per second, while
+    # completing less work and paying sixty transition costs, so it burns more
+    # energy per unit of work. Energy alone therefore reports a bug as an
+    # improvement. Both signs are asserted, because the claim is only as good as
+    # the measurement behind it.
+    report("legacy decode still looks better on fixed-time energy",
+           adv_legacy["energy_saved_pct"] > 0,
+           f"{adv_legacy['energy_saved_pct']:+.2f}% > 0 (study measured +30.66%)")
+    report("legacy decode still costs energy per unit of work",
+           adv_legacy["b_energy_saved_pct"] < 0,
+           f"{adv_legacy['b_energy_saved_pct']:+.2f}% < 0 (study measured -4.35%)")
 
     print(f"[GATE] {'ALL GATES PASSED' if not failures else f'{failures} GATE(S) FAILED'}")
     return 1 if failures else 0
