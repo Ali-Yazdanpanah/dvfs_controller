@@ -5,11 +5,11 @@
 The full ~25 µs, four-phase testbench (`tb/dvfs_tb.sv`) is now **self-checking**.
 It drives the workload through all four profiles and, at runtime, verifies both:
 
-1. **Safe transition ordering** — on every completed power-state change it
+1. **Safe transition ordering:** on every completed power-state change it
    confirms the voltage command (`i2c_start`) precedes the clock command
    (`mmcm_drp_en`) when scaling **up**, and the clock command precedes the
    voltage command when scaling **down**.
-2. **Per-phase settling** — each phase must reach the expected
+2. **Per-phase settling:** each phase must reach the expected
    `power_state` / `target_voltage_reg` / `clock_divider_reg`.
 
 The testbench prints `PASS`/`FAIL` per check and a final
@@ -47,7 +47,7 @@ Workload sequence: 20 → 230 → 128 → 25 (raw, 0..255), 600 cycles each.
 | Performance → Balanced    | down | clock (DRP) | voltage (I2C) | PASS |
 | Balanced → Power-Save     | down | clock (DRP) | voltage (I2C) | PASS |
 
-This is the headline behavior — **V-up before F-up, and F-down before V-down** —
+This is the headline behavior, **V-up before F-up, and F-down before V-down**,
 demonstrated across every transition, not just inferred from the design.
 
 ---
@@ -101,12 +101,12 @@ after it on down-transitions.
 
 ## Status summary (accurate claims)
 
-- **DVFS control FSM:** implemented and **verified** in full-length simulation —
+- **DVFS control FSM:** implemented and **verified** in full-length simulation:
   the three profiles, the cooldown timer, and the safe V/F ordering are all
   exercised and checked automatically on every transition.
 - **Hysteresis:** *not* covered by this scoreboard. The four workload phases
   settle well clear of the hysteresis band, so no check here ever depended on
-  the exit thresholds — which is why it went unnoticed that, in the original
+  the exit thresholds, which is why it went unnoticed that, in the original
   target-state decode, those thresholds were unreachable and hysteresis had no
   effect at all. The defect was found later while building the energy study, is
   fixed in `rtl/dvfs_top.sv`, and its cost is measured in the study rather than
@@ -115,7 +115,7 @@ after it on down-transitions.
 - **MMCM DRP interface:** modeled (enable/addr/data pulses); not connected to a
   real MMCM reconfiguration sequence.
 - **I2C/PMBus:** a **behavioral interface model** with the correct
-  start/busy/done handshake — **not** a protocol-complete I2C master (no real
+  start/busy/done handshake, **not** a protocol-complete I2C master (no real
   START/STOP, addressing, ACK/NACK, or clock stretching). It is sufficient to
   exercise and verify the controller, but a conformant master is required before
   tape-out.
