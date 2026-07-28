@@ -5,7 +5,7 @@ SystemVerilog DVFS controller for a Xilinx-based FPGA SoC. Monitors workload, se
 ## Status
 
 - **DVFS control FSM** — implemented and **verified** by the full-length, self-checking testbench: three profiles, hysteresis, cooldown, and the safe V/F ordering (V-up before F-up; F-down before V-down) are all exercised and checked automatically across every transition. See `VERIFICATION_NOTES.md`.
-- **Energy study** — a **modelled** first-order energy accounting built on traces from real RTL simulation, reporting energy saved, the performance cost, and energy-delay product across workload shapes and controller settings. See [Results](#results--modelled-energy-study). Nothing in it is measured silicon.
+- **Energy study** — a **modelled** first-order energy accounting built on traces from real RTL simulation, reporting energy saved, the performance cost, and energy-delay product across workload shapes and controller settings. The headline result is negative and quantified: across the assumed 0.8–1.0 V rail, scaling does not pay for itself — energy-delay product is worse than not scaling at all in every configuration measured. See [Results](#results--modelled-energy-study). Nothing in it is measured silicon.
 - **Hysteresis** — the exit thresholds were unreachable in the original target-state decode and had no effect; found while building the study, fixed, and the cost of the defect measured rather than asserted. The original decode is retained behind the `HYSTERESIS_FIX=0` parameter as a deliberate comparison knob, exercised by `make test`. See [What the study found](#what-the-study-found), finding 4.
 - **MMCM DRP interface** — modeled (enable/addr/data pulses); not wired to a full MMCM reconfiguration sequence.
 - **I2C/PMBus** — a *behavioral interface model* with the correct start/busy/done handshake, **not** a silicon-ready I2C master (no real START/STOP, addressing, ACK/NACK, or clock stretching). Replace `i2c_master_pmbus.sv` with a conformant master before tape-out.
@@ -85,6 +85,10 @@ The VCD is written to `dump.vcd` (or `dvfs_sim.vcd` via `run_sim.tcl`).
 2. **Safe order:** When workload goes up, the voltage command (`i2c_start`) pulses before the clock change (`mmcm_drp_en`). When workload goes down, the clock change pulses before the voltage command.
 
 ## Results — modelled energy study
+
+**Headline.** Across the assumed 0.8–1.0 V rail, DVFS does not pay for itself on this controller: the energy-delay product is worse than not scaling at all in **every** configuration measured, under both delay models. Energy over a fixed window does fall 53–60%, but charged for the *same amount of work* the saving is 4.5–19.6%, and on sustained load 17% of the demanded work is never done at all. The reason is arithmetic rather than a bug: halving the frequency across a 1.00→0.90 V step buys about 2.5x less power, where EDP needs better than 4x. The regulator would have to reach roughly 0.75 V or below on the Balanced rail before fixed-job EDP turns favourable — which is the one change that would flip the conclusion, and it is a board-level decision, not an RTL one.
+
+All figures below are modelled, not measured. If you take one number from this study, take that one, not the 60%.
 
 **These numbers are modelled, not measured.** The switching activity comes from real RTL simulation of the controller; the power that activity is turned into comes from a first-order model with assumed device parameters, listed under [Assumptions](#assumptions) below. Absolute watts are normalised to a 1.0 W Performance reference, so the results are meaningful as ratios only. There is no post-implementation power analysis and no silicon measurement anywhere in this flow.
 
